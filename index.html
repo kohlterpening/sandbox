@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sandbox — Physics Simulation</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0d0f;
+      --panel: #111116;
+      --border: #1e1e28;
+      --text: #c8c8d0;
+      --muted: #505060;
+      --accent: #7b7bff;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      padding: 8px 12px 10px;
+      gap: 8px;
+      user-select: none;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      width: 100%;
+      max-width: 980px;
+    }
+
+    header h1 {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #e0e0ee;
+      flex-shrink: 0;
+    }
+
+    #stats {
+      font-size: 0.6rem;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      flex: 1;
+    }
+
+    .header-btns { display: flex; gap: 6px; }
+
+    .hbtn {
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.6rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .hbtn:hover { border-color: var(--accent); color: var(--text); }
+
+    #layout {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      max-width: 980px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+
+    canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+
+    /* right sidebar */
+    #sidebar {
+      width: 148px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+    }
+
+    .panel-title {
+      font-size: 0.58rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    /* material grid */
+    #mat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .mat-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 6px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: #18181f;
+      cursor: pointer;
+      transition: all 0.1s;
+      font-family: inherit;
+      color: var(--text);
+      font-size: 0.58rem;
+      letter-spacing: 0.05em;
+    }
+
+    .mat-btn:hover { border-color: var(--border); background: #1e1e28; }
+    .mat-btn.active { border-color: var(--accent); background: #16162a; color: #c0c0ff; }
+
+    .mat-swatch {
+      width: 10px; height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* brush */
+    .brush-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .brush-row label { font-size: 0.6rem; color: var(--muted); letter-spacing: 0.08em; white-space: nowrap; }
+    .brush-row span  { font-size: 0.6rem; color: var(--text); min-width: 14px; text-align: right; }
+
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      flex: 1; height: 3px;
+      background: #2a2a38; border-radius: 2px; outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 11px; height: 11px; border-radius: 50%;
+      background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
+    }
+
+    /* key hints */
+    #keyhints { font-size: 0.55rem; color: var(--muted); line-height: 1.8; letter-spacing: 0.05em; }
+    #keyhints b { color: #8080c0; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Sandbox</h1>
+  <div id="stats">fps: — &nbsp;|&nbsp; cells: —</div>
+  <div class="header-btns">
+    <button class="hbtn" onclick="clearGrid()">Clear</button>
+    <button class="hbtn" id="pause-btn" onclick="togglePause()">Pause</button>
+  </div>
+</header>
+
+<div id="layout">
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+  </div>
+
+  <div id="sidebar">
+    <div class="panel">
+      <div class="panel-title">Materials</div>
+      <div id="mat-grid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Brush</div>
+      <div class="brush-row">
+        <label>Size</label>
+        <input type="range" id="brush-size" min="1" max="20" value="3" />
+        <span id="brush-size-val">3</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div id="keyhints">
+        <b>LMB</b> draw<br>
+        <b>RMB</b> erase<br>
+        <b>1–9</b> materials<br>
+        <b>[ ]</b> brush size<br>
+        <b>Space</b> pause<br>
+        <b>C</b> clear<br>
+        <b>G</b> toggle grid
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ─── CONSTANTS ───────────────────────────────────────────────────────────────
+const EMPTY    = 0;
+const SAND     = 1;
+const WATER    = 2;
+const WOOD     = 3;
+const FIRE     = 4;
+const SMOKE    = 5;
+const STONE    = 6;
+const OIL      = 7;
+const METAL    = 8;
+const PLASTIC  = 9;
+const ACID     = 10;
+const STEAM    = 11;
+const LAVA     = 12;
+const ICE      = 13;
+const GLASS    = 14;
+const GUNPOWDER= 15;
+const PLANT    = 16;
+const EMBER    = 17;   // short-lived flying sparks
+const ASH      = 18;
+
+const CELL_SIZE = 3;   // pixels per cell
+
+// ─── MATERIAL DEFINITIONS ────────────────────────────────────────────────────
+// type: 'solid'|'powder'|'liquid'|'gas'|'fire'|'static'
+const MAT = {
+  [EMPTY]:     { name:'Empty',      color:[  0,  0,  0], type:'empty',   density:0 },
+  [SAND]:      { name:'Sand',       color:[220,190,100], type:'powder',  density:2, flammable:false },
+  [WATER]:     { name:'Water',      color:[ 50,120,240], type:'liquid',  density:3, flammable:false, extinguish:true },
+  [WOOD]:      { name:'Wood',       color:[140, 90, 45], type:'static',  density:10, flammable:true,  burnTime:600, burnTemp:60 },
+  [FIRE]:      { name:'Fire',       color:[255,100, 20], type:'fire',    density:-1, lifetime:80 },
+  [SMOKE]:     { name:'Smoke',      color:[100,100,110], type:'gas',     density:-2, lifetime:160 },
+  [STONE]:     { name:'Stone',      color:[140,140,145], type:'static',  density:10, flammable:false },
+  [OIL]:       { name:'Oil',        color:[120, 90, 30], type:'liquid',  density:2, flammable:true, burnTime:400 },
+  [METAL]:     { name:'Metal',      color:[170,175,185], type:'static',  density:10, flammable:false, heatConductor:true },
+  [PLASTIC]:   { name:'Plastic',    color:[200,100,200], type:'static',  density:10, flammable:true,  burnTime:300 },
+  [ACID]:      { name:'Acid',       color:[ 80,230, 80], type:'liquid',  density:3, flammable:false, corrosive:true },
+  [STEAM]:     { name:'Steam',      color:[180,200,220], type:'gas',     density:-2, lifetime:200 },
+  [LAVA]:      { name:'Lava',       color:[240, 80, 20], type:'liquid',  density:5, flammable:false, hot:true },
+  [ICE]:       { name:'Ice',        color:[180,220,255], type:'static',  density:10, flammable:false },
+  [GLASS]:     { name:'Glass',      color:[160,220,230], type:'static',  density:10, flammable:false },
+  [GUNPOWDER]: { name:'Gunpwdr',    color:[120,120,100], type:'powder',  density:2, flammable:true, explosive:true, burnTime:10 },
+  [PLANT]:     { name:'Plant',      color:[ 50,160, 60], type:'static',  density:10, flammable:true,  burnTime:200, spreads:true },
+  [EMBER]:     { name:'Ember',      color:[255,160, 20], type:'powder',  density:-0.5, lifetime:40, flammable:false },
+  [ASH]:       { name:'Ash',        color:[ 80, 80, 80], type:'powder',  density:1.5, flammable:false },
+};
+
+// Materials shown in the palette (no EMPTY, EMBER, ASH shown)
+const PALETTE = [SAND, WATER, WOOD, FIRE, STONE, OIL, METAL, PLASTIC,
+                 ACID, LAVA, ICE, GLASS, GUNPOWDER, PLANT, SMOKE];
+
+// ─── GRID ────────────────────────────────────────────────────────────────────
+let W, H;          // grid dimensions
+let grid;          // Uint8Array — material id
+let heat;          // Uint16Array — temperature 0..1000
+let life;          // Uint16Array — lifetime counter
+let updated;       // Uint8Array — processed this tick
+let dirty;         // Uint8Array — needs redraw
+
+function initGrid() {
+  const cvs = document.getElementById('c');
+  const wrap = document.getElementById('canvas-wrap');
+  cvs.width  = Math.floor(wrap.clientWidth  / CELL_SIZE);
+  cvs.height = Math.floor(wrap.clientHeight / CELL_SIZE);
+  W = cvs.width;
+  H = cvs.height;
+
+  grid    = new Uint8Array(W * H);
+  heat    = new Uint16Array(W * H);
+  life    = new Uint16Array(W * H);
+  updated = new Uint8Array(W * H);
+  dirty   = new Uint8Array(W * H);
+
+  // permanent ImageData for fast pixel drawing
+  const ctx = cvs.getContext('2d');
+  return ctx;
+}
+
+function idx(x, y) { return y * W + x; }
+function inBounds(x, y) { return x >= 0 && x < W && y >= 0 && y < H; }
+
+function set(x, y, mat, lf = 0, ht = 0) {
+  if (!inBounds(x, y)) return;
+  const i = idx(x, y);
+  grid[i] = mat;
+  life[i] = lf;
+  heat[i] = ht;
+  dirty[i] = 1;
+}
+
+function get(x, y) {
+  if (!inBounds(x, y)) return STONE; // treat out-of-bounds as solid wall
+  return grid[idx(x, y)];
+}
+
+function clearGrid() {
+  grid.fill(0); heat.fill(0); life.fill(0);
+  dirty.fill(1);
+}
+
+// ─── COLOR HELPERS ───────────────────────────────────────────────────────────
+function matColor(mat, ht) {
+  const m = MAT[mat];
+  if (!m) return [0,0,0];
+  let [r,g,b] = m.color;
+
+  // slight random variation for naturalism (baked per-cell via life jitter)
+  const jitter = 0; // applied at paint time instead
+
+  // heat tint
+  if (ht > 100) {
+    const t = Math.min(1, (ht - 100) / 400);
+    r = Math.round(r + (255 - r) * t * 0.5);
+    g = Math.round(g * (1 - t * 0.3));
+  }
+
+  // fire flicker
+  if (mat === FIRE) {
+    const fl = (Math.random() * 80) | 0;
+    r = Math.min(255, 200 + fl);
+    g = Math.min(255, (30 + fl * 0.8) | 0);
+    b = Math.min(255, (fl * 0.3) | 0);
+  }
+
+  if (mat === LAVA) {
+    const fl = (Math.random() * 60) | 0;
+    r = Math.min(255, 210 + fl);
+    g = Math.max(0, 40 + fl - 20);
+  }
+
+  if (mat === EMBER) {
+    const fl = (Math.random() * 80) | 0;
+    r = Math.min(255, 200 + fl);
+    g = Math.min(255, 100 + fl);
+    b = 0;
+  }
+
+  return [r, g, b];
+}
+
+// color variation seeded per cell (stable)
+const CELL_JITTER = new Int8Array(256 * 3).map(() => ((Math.random() * 16) - 8) | 0);
+function cellJitter(i) {
+  const j = (i * 7) & 255;
+  return [CELL_JITTER[j*3], CELL_JITTER[j*3+1], CELL_JITTER[j*3+2]];
+}
+
+// ─── SIMULATION STEP ─────────────────────────────────────────────────────────
+let tick = 0;
+
+function step() {
+  updated.fill(0);
+  tick++;
+
+  // Alternate sweep direction each tick to reduce bias
+  const ltr = (tick & 1) === 0;
+
+  for (let y = H - 1; y >= 0; y--) {
+    const x0 = ltr ? 0 : W - 1;
+    const x1 = ltr ? W : -1;
+    const dx = ltr ? 1 : -1;
+
+    for (let x = x0; x !== x1; x += dx) {
+      const i = idx(x, y);
+      if (updated[i]) continue;
+
+      const mat = grid[i];
+      if (mat === EMPTY) continue;
+
+      const m = MAT[mat];
+
+      // ── POWDER physics ────────────────────────────────────────────
+      if (m.type === 'powder' || mat === EMBER) {
+        const fallDir = mat === EMBER ? -1 : 1; // ember floats up
+        const ny = y + fallDir;
+
+        if (tryMove(x, y, x, ny)) continue;
+
+        // diagonal slide
+        const flip = Math.random() < 0.5;
+        const d1 = flip ? -1 : 1;
+        const d2 = flip ? 1 : -1;
+
+        if (mat !== EMBER) {
+          if (tryMove(x, y, x + d1, ny) || tryMove(x, y, x + d2, ny)) continue;
+        } else {
+          // ember drifts sideways too
+          if (Math.random() < 0.4) {
+            const sx = (Math.random() < 0.5) ? -1 : 1;
+            if (tryMove(x, y, x + sx, ny)) continue;
+          }
+        }
+
+        // lifetime decay for transient powders
+        if (mat === EMBER) {
+          life[i]--;
+          dirty[i] = 1;
+          if (life[i] <= 0) { set(x, y, ASH); }
+        }
+      }
+
+      // ── LIQUID physics ────────────────────────────────────────────
+      else if (m.type === 'liquid') {
+        const dens = m.density;
+        const below = get(x, y + 1);
+        const belowDens = MAT[below] ? MAT[below].density : 0;
+
+        if (below === EMPTY || (belowDens < dens && below !== mat && MAT[below].type !== 'static')) {
+          tryMove(x, y, x, y + 1); continue;
+        }
+        // horizontal flow — more steps for lower viscosity
+        const steps = (mat === WATER || mat === ACID) ? 4 : 2;
+        const flip = Math.random() < 0.5;
+        let moved = false;
+        for (let s = 1; s <= steps; s++) {
+          const nx1 = x + (flip ? s : -s);
+          const nx2 = x + (flip ? -s : s);
+          if (tryMoveLiquid(x, y, nx1, y, dens) && (moved = true)) break;
+          if (tryMoveLiquid(x, y, nx2, y, dens) && (moved = true)) break;
+        }
+        if (moved) continue;
+
+        // diagonal below
+        const d1 = flip ? -1 : 1;
+        if (tryMove(x, y, x + d1, y + 1) || tryMove(x, y, x - d1, y + 1)) continue;
+      }
+
+      // ── GAS physics ───────────────────────────────────────────────
+      else if (m.type === 'gas') {
+        // rise
+        const ny = y - 1;
+        if (inBounds(x, ny) && (grid[idx(x, ny)] === EMPTY)) {
+          swapCells(x, y, x, ny); continue;
+        }
+        // drift sideways
+        const sx = (Math.random() < 0.5) ? -1 : 1;
+        if (inBounds(x + sx, ny) && grid[idx(x + sx, ny)] === EMPTY) {
+          swapCells(x, y, x + sx, ny); continue;
+        }
+        if (inBounds(x - sx, ny) && grid[idx(x - sx, ny)] === EMPTY) {
+          swapCells(x, y, x - sx, ny); continue;
+        }
+        // random horizontal at same level
+        if (Math.random() < 0.3) {
+          const hx = x + (Math.random() < 0.5 ? 1 : -1);
+          if (inBounds(hx, y) && grid[idx(hx, y)] === EMPTY) {
+            swapCells(x, y, hx, y); continue;
+          }
+        }
+        // lifetime
+        life[i]--;
+        dirty[i] = 1;
+        if (life[i] <= 0) { set(x, y, EMPTY); }
+      }
+
+      // ── FIRE physics ──────────────────────────────────────────────
+      else if (m.type === 'fire') {
+        life[i]--;
+        dirty[i] = 1;
+        if (life[i] <= 0) {
+          // small chance to leave smoke
+          if (Math.random() < 0.6) set(x, y, SMOKE, 80 + (Math.random() * 80 | 0));
+          else set(x, y, EMPTY);
+          continue;
+        }
+
+        // spread to adjacent flammable cells
+        spreadFire(x, y);
+
+        // rise (fire convects upward)
+        if (Math.random() < 0.4) {
+          if (inBounds(x, y-1) && grid[idx(x, y-1)] === EMPTY) {
+            // spawn new fire above
+            set(x, y-1, FIRE, (life[i] * 0.6) | 0);
+          }
+        }
+
+        // heat neighbors
+        heatNeighbors(x, y, 40);
+
+        // extinguish check
+        checkExtinguish(x, y);
+      }
+
+      // ── STATIC special behaviors ──────────────────────────────────
+      else if (m.type === 'static') {
+        const ht = heat[i];
+
+        // ICE melts when warm
+        if (mat === ICE && ht > 80) {
+          set(x, y, WATER);
+          continue;
+        }
+
+        // GLASS from sand + heat
+        if (mat === SAND && ht > 600) {
+          set(x, y, GLASS);
+          continue;
+        }
+
+        // METAL conducts heat
+        if (mat === METAL && ht > 0) {
+          conductHeat(x, y, 0.8);
+          if (ht > 800) { set(x, y, LAVA); continue; }
+        }
+
+        // Flammable statics catch fire from neighbors
+        if (m.flammable) {
+          const h = heat[i];
+          if (h > (m.burnTemp || 80)) {
+            if (Math.random() < 0.02) {
+              // Convert to fire
+              set(x, y, FIRE, m.burnTime || 200);
+              // maybe emit ember
+              if (Math.random() < 0.3 && inBounds(x, y-1) && grid[idx(x,y-1)] === EMPTY)
+                set(x, y-1, EMBER, 20 + (Math.random()*20|0));
+              continue;
+            }
+          }
+        }
+
+        // PLANT grows slowly toward water
+        if (mat === PLANT && m.spreads && Math.random() < 0.001) {
+          const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+          for (const [dx,dy] of dirs) {
+            const nx=x+dx, ny=y+dy;
+            if (inBounds(nx,ny) && (grid[idx(nx,ny)] === EMPTY)) {
+              set(nx, ny, PLANT);
+              dirty[idx(nx,ny)] = 1;
+              break;
+            }
+          }
+        }
+
+        // Cool down over time
+        if (ht > 0) {
+          heat[i] = Math.max(0, ht - 1);
+          dirty[i] = 1;
+        }
+      }
+
+      // ── LAVA (liquid special) ─────────────────────────────────────
+      if (mat === LAVA) {
+        heatNeighbors(x, y, 80);
+        spreadFire(x, y);
+        // cool to stone on contact with water
+        checkLavaWater(x, y);
+      }
+
+      // ── ACID (liquid special) ─────────────────────────────────────
+      if (mat === ACID) {
+        dissolve(x, y);
+      }
+    }
+  }
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function tryMove(x, y, nx, ny) {
+  if (!inBounds(nx, ny)) return false;
+  const dest = grid[idx(nx, ny)];
+  if (dest !== EMPTY) return false;
+  swapCells(x, y, nx, ny);
+  return true;
+}
+
+function tryMoveLiquid(x, y, nx, ny, srcDens) {
+  if (!inBounds(nx, ny)) return false;
+  const di = idx(nx, ny);
+  const dest = grid[di];
+  if (dest === EMPTY) { swapCells(x, y, nx, ny); return true; }
+  const dm = MAT[dest];
+  if (dm && dm.type !== 'static' && dm.type !== 'fire' && dm.density < srcDens && dest !== grid[idx(x,y)]) {
+    swapCells(x, y, nx, ny);
+    return true;
+  }
+  return false;
+}
+
+function swapCells(x1, y1, x2, y2) {
+  const i1 = idx(x1, y1), i2 = idx(x2, y2);
+  const tmpM = grid[i1]; grid[i1] = grid[i2]; grid[i2] = tmpM;
+  const tmpH = heat[i1]; heat[i1] = heat[i2]; heat[i2] = tmpH;
+  const tmpL = life[i1]; life[i1] = life[i2]; life[i2] = tmpL;
+  updated[i1] = 1; updated[i2] = 1;
+  dirty[i1] = 1;  dirty[i2] = 1;
+}
+
+function spreadFire(x, y) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (!inBounds(nx,ny)) continue;
+    const ni = idx(nx,ny);
+    const nm = grid[ni];
+    const nmDef = MAT[nm];
+    if (!nmDef) continue;
+
+    if (nmDef.flammable && Math.random() < 0.015) {
+      heat[ni] = Math.min(1000, heat[ni] + 60);
+      dirty[ni] = 1;
+    }
+
+    // fire spreads onto OIL surface quickly
+    if (nm === OIL && Math.random() < 0.05) {
+      set(nx, ny, FIRE, 60);
+    }
+
+    // water/steam checks
+    if (nm === WATER && Math.random() < 0.03) {
+      // fire turns water to steam
+      set(nx, ny, STEAM, 120 + (Math.random()*80|0));
+    }
+  }
+}
+
+function checkExtinguish(x, y) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (!inBounds(nx,ny)) continue;
+    const nm = grid[idx(nx,ny)];
+    if (nm === WATER && Math.random() < 0.15) {
+      set(x, y, SMOKE, 40 + (Math.random()*40|0));
+      set(nx, ny, STEAM, 100 + (Math.random()*60|0));
+      return;
+    }
+  }
+}
+
+function heatNeighbors(x, y, amount) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (!inBounds(nx,ny)) continue;
+    const ni = idx(nx,ny);
+    heat[ni] = Math.min(1000, heat[ni] + amount);
+    dirty[ni] = 1;
+  }
+}
+
+function conductHeat(x, y, factor) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+  const ht = heat[idx(x,y)];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (!inBounds(nx,ny)) continue;
+    const ni = idx(nx,ny);
+    const nm = grid[ni];
+    if (nm === METAL || nm === LAVA) {
+      const diff = (ht - heat[ni]) * factor * 0.1;
+      heat[idx(x,y)]  -= diff | 0;
+      heat[ni] += diff | 0;
+      dirty[ni] = 1;
+    }
+  }
+}
+
+function checkLavaWater(x, y) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (!inBounds(nx,ny)) continue;
+    const ni = idx(nx,ny);
+    if (grid[ni] === WATER && Math.random() < 0.05) {
+      set(x, y, STONE);
+      set(nx, ny, STEAM, 80 + (Math.random()*60|0));
+      return;
+    }
+    if (grid[ni] === ICE && Math.random() < 0.08) {
+      set(x, y, STONE);
+      set(nx, ny, STEAM, 60);
+      return;
+    }
+  }
+}
+
+function dissolve(x, y) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (!inBounds(nx,ny)) continue;
+    const ni = idx(nx,ny);
+    const nm = grid[ni];
+    const nmDef = MAT[nm];
+    if (!nmDef || nm === EMPTY || nm === ACID || nm === GLASS) continue;
+    if (nmDef.type === 'static' && nm !== STONE && nm !== METAL && Math.random() < 0.008) {
+      set(ni % W, Math.floor(ni/W), EMPTY);
+      // acid is consumed a bit
+      if (Math.random() < 0.3) set(x, y, EMPTY);
+      dirty[ni] = 1;
+      return;
+    }
+    if (nmDef.type !== 'static' && nm !== ACID && Math.random() < 0.02) {
+      set(nx, ny, EMPTY);
+      if (Math.random() < 0.2) set(x, y, EMPTY);
+      return;
+    }
+  }
+}
+
+// Gunpowder explosion
+function explode(cx, cy, radius) {
+  for (let y = cy - radius; y <= cy + radius; y++) {
+    for (let x = cx - radius; x <= cx + radius; x++) {
+      if (!inBounds(x,y)) continue;
+      const dist = Math.sqrt((x-cx)**2 + (y-cy)**2);
+      if (dist > radius) continue;
+      const i = idx(x,y);
+      if (grid[i] !== EMPTY) {
+        if (Math.random() < 0.6) set(x, y, EMPTY);
+        else if (grid[i] !== STONE && grid[i] !== METAL) {
+          set(x, y, FIRE, 20 + (Math.random()*30|0));
+        }
+      }
+      // throw embers
+      if (Math.random() < 0.2 && grid[i] === EMPTY) {
+        set(x, y, EMBER, 15 + (Math.random()*20|0));
+      }
+    }
+  }
+}
+
+// Handle gunpowder ignition
+function checkGunpowder(x, y) {
+  if (grid[idx(x,y)] !== GUNPOWDER) return;
+  if (heat[idx(x,y)] > 100 || isAdjacentTo(x,y,FIRE) || isAdjacentTo(x,y,LAVA)) {
+    if (Math.random() < 0.2) explode(x, y, 6);
+  }
+}
+
+function isAdjacentTo(x, y, mat) {
+  const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+  for (const [dx,dy] of dirs) {
+    const nx=x+dx, ny=y+dy;
+    if (inBounds(nx,ny) && grid[idx(nx,ny)] === mat) return true;
+  }
+  return false;
+}
+
+// ─── RENDERING ───────────────────────────────────────────────────────────────
+let imgData, pixels;
+
+function initRenderer(ctx) {
+  imgData = ctx.createImageData(W, H);
+  pixels = imgData.data;
+  pixels.fill(0);
+  // fill alpha channel once
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+}
+
+function renderFrame(ctx) {
+  for (let i = 0; i < W * H; i++) {
+    if (!dirty[i]) continue;
+    dirty[i] = 0;
+    const mat = grid[i];
+    const ht  = heat[i];
+    let [r,g,b] = matColor(mat, ht);
+
+    // stable per-cell color variation for non-dynamic materials
+    const m = MAT[mat];
+    if (m && (m.type === 'static' || m.type === 'powder' || m.type === 'liquid')) {
+      const [jr,jg,jb] = cellJitter(i);
+      r = Math.max(0, Math.min(255, r + jr));
+      g = Math.max(0, Math.min(255, g + jg));
+      b = Math.max(0, Math.min(255, b + jb));
+    }
+
+    const p = i * 4;
+    pixels[p]   = r;
+    pixels[p+1] = g;
+    pixels[p+2] = b;
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// ─── UI & INPUT ──────────────────────────────────────────────────────────────
+let selectedMat = SAND;
+let brushSize   = 3;
+let painting    = false;
+let erasing     = false;
+let lastPaintX  = -1;
+let lastPaintY  = -1;
+let paused      = false;
+
+function buildPalette() {
+  const grid = document.getElementById('mat-grid');
+  PALETTE.forEach((mat, idx) => {
+    const def = MAT[mat];
+    const btn = document.createElement('button');
+    btn.className = 'mat-btn' + (mat === selectedMat ? ' active' : '');
+    btn.dataset.mat = mat;
+    btn.title = `${def.name} [${idx < 9 ? idx+1 : ''}]`;
+
+    const swatch = document.createElement('span');
+    swatch.className = 'mat-swatch';
+    const [r,g,b] = def.color;
+    swatch.style.background = `rgb(${r},${g},${b})`;
+
+    btn.appendChild(swatch);
+    btn.appendChild(document.createTextNode(def.name));
+    btn.addEventListener('click', () => selectMat(mat));
+    grid.appendChild(btn);
+  });
+}
+
+function selectMat(mat) {
+  selectedMat = mat;
+  document.querySelectorAll('.mat-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.mat) === mat);
+  });
+}
+
+function canvasToGrid(cx, cy) {
+  const cvs  = document.getElementById('c');
+  const rect = cvs.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
+  return [
+    Math.floor((cx - rect.left) * scaleX),
+    Math.floor((cy - rect.top)  * scaleY),
+  ];
+}
+
+function paintAt(cx, cy, mat) {
+  const [gx, gy] = canvasToGrid(cx, cy);
+  const r = brushSize;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (dx*dx + dy*dy > r*r) continue;
+      const nx = gx+dx, ny = gy+dy;
+      if (!inBounds(nx,ny)) continue;
+      if (mat === EMPTY) {
+        set(nx, ny, EMPTY);
+        continue;
+      }
+      if (grid[idx(nx,ny)] !== EMPTY) continue; // don't overwrite unless erasing
+      const m = MAT[mat];
+      let lf = 0;
+      if (mat === FIRE)  lf = 60 + (Math.random()*40|0);
+      if (mat === SMOKE) lf = 80 + (Math.random()*80|0);
+      if (mat === STEAM) lf = 100 + (Math.random()*80|0);
+      if (mat === EMBER) lf = 20 + (Math.random()*20|0);
+      set(nx, ny, mat, lf, mat === LAVA ? 400 : 0);
+    }
+  }
+}
+
+function paintLine(x0, y0, x1, y1, mat) {
+  const dx = x1-x0, dy = y1-y0;
+  const steps = Math.max(Math.abs(dx), Math.abs(dy), 1);
+  for (let i = 0; i <= steps; i++) {
+    const t = i/steps;
+    paintAt(x0 + dx*t, y0 + dy*t, mat);
+  }
+}
+
+const wrap = document.getElementById('canvas-wrap');
+
+wrap.addEventListener('mousedown', e => {
+  e.preventDefault();
+  painting = true;
+  erasing  = e.button === 2;
+  lastPaintX = e.clientX;
+  lastPaintY = e.clientY;
+  paintAt(e.clientX, e.clientY, erasing ? EMPTY : selectedMat);
+});
+
+wrap.addEventListener('mousemove', e => {
+  if (!painting) return;
+  const mat = erasing ? EMPTY : selectedMat;
+  paintLine(lastPaintX, lastPaintY, e.clientX, e.clientY, mat);
+  lastPaintX = e.clientX;
+  lastPaintY = e.clientY;
+});
+
+window.addEventListener('mouseup',   () => { painting = false; });
+wrap.addEventListener('contextmenu', e => e.preventDefault());
+
+// Touch support
+wrap.addEventListener('touchstart', e => {
+  e.preventDefault();
+  painting = true;
+  erasing  = false;
+  const t = e.touches[0];
+  lastPaintX = t.clientX; lastPaintY = t.clientY;
+  paintAt(t.clientX, t.clientY, selectedMat);
+}, { passive: false });
+
+wrap.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!painting) return;
+  const t = e.touches[0];
+  paintLine(lastPaintX, lastPaintY, t.clientX, t.clientY, selectedMat);
+  lastPaintX = t.clientX; lastPaintY = t.clientY;
+}, { passive: false });
+
+wrap.addEventListener('touchend', () => { painting = false; });
+
+// Keyboard shortcuts
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key >= '1' && e.key <= '9') {
+    const idx = parseInt(e.key) - 1;
+    if (PALETTE[idx] !== undefined) selectMat(PALETTE[idx]);
+  }
+  if (e.key === '[') { brushSize = Math.max(1, brushSize - 1); updateBrushUI(); }
+  if (e.key === ']') { brushSize = Math.min(20, brushSize + 1); updateBrushUI(); }
+  if (e.key === ' ')  { e.preventDefault(); togglePause(); }
+  if (e.key === 'c' || e.key === 'C') clearGrid();
+  if (e.key === 'g' || e.key === 'G') toggleGrid();
+});
+
+document.getElementById('brush-size').addEventListener('input', function() {
+  brushSize = parseInt(this.value);
+  document.getElementById('brush-size-val').textContent = brushSize;
+});
+
+function updateBrushUI() {
+  document.getElementById('brush-size').value = brushSize;
+  document.getElementById('brush-size-val').textContent = brushSize;
+}
+
+function togglePause() {
+  paused = !paused;
+  document.getElementById('pause-btn').textContent = paused ? 'Resume' : 'Pause';
+}
+
+let showGrid = false;
+function toggleGrid() { showGrid = !showGrid; }
+
+// ─── GAME LOOP ────────────────────────────────────────────────────────────────
+let ctx2d;
+let lastTime = 0;
+let fpsSmooth = 60;
+let activeCells = 0;
+
+function loop(ts) {
+  requestAnimationFrame(loop);
+
+  const dt = ts - lastTime;
+  lastTime = ts;
+  fpsSmooth = fpsSmooth * 0.9 + (1000 / Math.max(dt, 1)) * 0.1;
+
+  if (!paused) {
+    // Run gunpowder checks before main step
+    for (let y=0;y<H;y++) for (let x=0;x<W;x++) checkGunpowder(x,y);
+    step();
+  }
+
+  renderFrame(ctx2d);
+
+  // draw cursor overlay
+  if (lastPaintX > 0) {
+    const [gx,gy] = canvasToGrid(lastPaintX, lastPaintY);
+    const p = idx(gx,gy);
+    if (p >= 0 && p < W*H) { dirty[p] = 1; }
+  }
+
+  // stats
+  if ((tick & 31) === 0) {
+    let n = 0;
+    for (let i=0;i<grid.length;i++) if (grid[i]) n++;
+    activeCells = n;
+    document.getElementById('stats').textContent =
+      `fps: ${fpsSmooth.toFixed(0)}  |  cells: ${n.toLocaleString()}  |  grid: ${W}×${H}`;
+  }
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+function init() {
+  ctx2d = initGrid();
+  initRenderer(ctx2d);
+  dirty.fill(1); // draw background on first frame
+  buildPalette();
+
+  // resize handler
+  window.addEventListener('resize', () => {
+    // re-init but preserve no state (simple approach)
+    ctx2d = initGrid();
+    initRenderer(ctx2d);
+    dirty.fill(1);
+  });
+
+  requestAnimationFrame(loop);
+}
+
+init();
+</script>
+</body>
+</html>
